@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU Health Dashboard – Prototype</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
+    --good: #1f9d55; --warn: #d98a00; --crit: #d64545; --idle: #8a94a3; --free: #c9ced6;
+    --accent: #3b6fd8; --accent2: #8a5cd6; --chip: #eef1f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1216; --panel: #171b21; --ink: #e8ecf1; --muted: #9aa4b1; --line: #2a313a;
+      --chip: #222831; --free: #39414c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.45; }
+  header { padding: 20px 28px 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 24px; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  header .sub { color: var(--muted); }
+  .banner { margin: 0 28px 12px; padding: 8px 12px; border-radius: 8px; background: var(--chip); color: var(--muted); font-size: 12.5px; }
+  main { padding: 0 28px 32px; display: grid; gap: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .panel h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+  .panel .hint { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 24px; font-weight: 650; margin-top: 2px; }
+  .kpi .note { color: var(--muted); font-size: 12px; }
+  .kpi.alert .value { color: var(--warn); }
+  .two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 980px) { .two { grid-template-columns: 1fr; } }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .filters button { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 999px;
+    padding: 4px 12px; font-size: 12.5px; cursor: pointer; }
+  .filters button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .node { margin-bottom: 12px; }
+  .node-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px 6px 6px; cursor: pointer; position: relative;
+    background: var(--panel); text-align: left; color: var(--ink); font: inherit; min-height: 66px; }
+  .tile:hover { border-color: var(--accent); }
+  .tile.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tile .id { font-size: 11.5px; font-weight: 650; }
+  .tile .dot { position: absolute; top: 8px; right: 7px; width: 9px; height: 9px; border-radius: 50%; }
+  .tile .bars { margin-top: 6px; display: grid; gap: 3px; }
+  .tile .bar { height: 5px; border-radius: 3px; background: var(--chip); overflow: hidden; }
+  .tile .bar > i { display: block; height: 100%; }
+  .tile .meta { font-size: 10.5px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: var(--c); vertical-align: -1px; }
+  .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
+  .wl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px 16px; margin: 10px 0 14px; font-size: 12.5px; }
+  .wl div span { color: var(--muted); display: block; font-size: 11.5px; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 18px; }
+  .m .row { display: flex; justify-content: space-between; font-size: 12.5px; }
+  .m .row b { font-weight: 600; }
+  .m .track { height: 7px; background: var(--chip); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .m .track > i { display: block; height: 100%; border-radius: 4px; }
+  .m .why { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 14px; }
+  .counter { background: var(--chip); border-radius: 8px; padding: 8px 10px; }
+  .counter .v { font-size: 18px; font-weight: 650; }
+  .counter .l { font-size: 11.5px; color: var(--muted); }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .chart h3 { font-size: 13px; margin: 0 0 2px; font-weight: 600; }
+  .chart .key { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .chart .key i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin: 0 4px 0 8px; }
+  .chart .key i:first-child { margin-left: 0; }
+  svg text { fill: var(--muted); font-size: 10.5px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: var(--chip); }
+  .sev { font-weight: 650; }
+  .recs { display: grid; gap: 10px; }
+  .rec { border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+  .rec:hover { background: var(--chip); }
+  .rec b { display: block; margin-bottom: 2px; }
+  .rec .impact { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .mig { display: flex; gap: 4px; margin-top: 8px; }
+  .mig div { border-radius: 6px; padding: 6px 4px; font-size: 11px; text-align: center; color: #fff; background: var(--accent2); }
+  footer { padding: 0 28px 28px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GPU Health Dashboard</h1>
+  <span class="sub">Cluster <b>ai-cluster-a</b> · 4 nodes · 32 × NVIDIA H100 SXM 80GB · last 24 hours</span>
+</header>
+<div class="banner">Prototype with simulated data. Metrics mirror NVIDIA DCGM fields (e.g. DCGM_FI_DEV_GPU_UTIL, DCGM_FI_PROF_SM_ACTIVE, DCGM_FI_DEV_ECC_SBE_VOL_TOTAL). Click any GPU, alert or recommendation to inspect it.</div>
+
+<main>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Fleet health map</h2>
+      <p class="hint">Each tile is one GPU. Top bar = GPU utilisation, bottom bar = SM activity (how much of the chip actually worked).</p>
+      <div class="filters" id="filters"></div>
+      <div id="fleet"></div>
+      <div class="legend">
+        <span style="--c:var(--good)">Healthy</span><span style="--c:var(--warn)">Warning</span>
+        <span style="--c:var(--crit)">Critical</span><span style="--c:var(--idle)">Allocated but idle</span>
+        <span style="--c:var(--free)">Unallocated</span>
+      </div>
+    </div>
+    <div class="panel" id="detail"></div>
+  </section>
+
+  <section class="panel">
+    <h2 id="chartsTitle">Last 24 hours</h2>
+    <p class="hint">15-minute samples for the selected GPU.</p>
+    <div class="charts" id="charts"></div>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Active alerts</h2>
+      <p class="hint">Detected from DCGM health checks, XID events and anomaly baselines.</p>
+      <table id="alerts"></table>
+    </div>
+    <div class="panel">
+      <h2>Recommendations</h2>
+      <p class="hint">Proactive fixes and right-sizing, ranked by impact.</p>
+      <div class="recs" id="recs"></div>
+    </div>
+  </section>
+</main>
+<footer>Illustrative prototype for discussion · data is generated in the browser and resets on reload.</footer>
+
+<script>
+(function () {
+  // ---------- Deterministic simulated data ----------
+  function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const rand = rng(42);
+  const jitter = (v, amt) => v + (rand() - 0.5) * 2 * amt;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  const NODES = ['gpu-node-01', 'gpu-node-02', 'gpu-node-03', 'gpu-node-04'];
+  const workloads = {
+    mig:      { team: 'Customer AI', job: 'MIG-shared inference', kind: 'Inference (MIG)', ns: 'inference-shared' },
+    finetune: { team: 'Risk AI', job: 'llm-finetune-credit', kind: 'Fine-tuning', ns: 'risk-ai' },
+    vllm:     { team: 'Customer AI', job: 'vllm-llama3-70b', kind: 'Inference (vLLM)', ns: 'assistant-prod' },
+    smallinf: { team: 'Operations', job: 'doc-classifier (batch 1)', kind: 'Inference', ns: 'ops-ml' },
+    train:    { team: 'Fraud Analytics', job: 'fraud-gnn-train', kind: 'Training', ns: 'fraud-ml' },
+    dev:      { team: 'Data Science', job: 'experiment-runs', kind: 'Training (dev)', ns: 'ds-sandbox' },
+    notebook: { team: 'Research', job: 'research-notebooks', kind: 'Notebooks', ns: 'research' },
+    none:     { team: '—', job: 'Unallocated', kind: '—', ns: '—' }
+  };
+
+  // profile: base util, sm activity, occupancy, tensor, mem GB, temp, power, bandwidth %
+  const profiles = {
+    mig:      [78, 61, 52, 44, 58, 64, 430, 55],
+    finetune: [96, 82, 63, 71, 74, 71, 640, 68],
+    vllm:     [93, 58, 41, 39, 76, 66, 520, 81],
+    smallinf: [99, 18, 12, 6, 14, 52, 230, 22],
+    train:    [97, 84, 66, 74, 72, 72, 660, 64],
+    dev:      [64, 47, 38, 32, 40, 60, 380, 38],
+    notebook: [2, 1, 1, 0, 6, 34, 75, 1],
+    none:     [0, 0, 0, 0, 0, 31, 68, 0]
+  };
+
+  function assign(n, g) {
+    if (n === 0) return g < 4 ? 'mig' : 'finetune';
+    if (n === 1) return g === 1 ? 'smallinf' : 'vllm';
+    if (n === 2) return 'train';
+    if (g < 3) return 'dev';
+    if (g < 5) return 'notebook';
+    return 'none';
+  }
+
+  const gpus = [];
+  NODES.forEach((node, n) => {
+    for (let g = 0; g < 8; g++) {
+      const wl = assign(n, g);
+      const p = profiles[wl];
+      const gpu = {
+        key: node + '/GPU' + g, node, idx: g, wl, uuid: 'GPU-' + (0x3fa1c0 + n * 97 + g * 13).toString(16) + '-h100',
+        util: clamp(jitter(p[0], 2), 0, 100), sm: clamp(jitter(p[1], 3), 0, 100), occ: clamp(jitter(p[2], 3), 0, 100),
+        tensor: clamp(jitter(p[3], 3), 0, 100), mem: clamp(jitter(p[4], 2), 0, 80), temp: Math.round(jitter(p[5], 2)),
+        power: Math.round(jitter(p[6], 15)), bw: clamp(jitter(p[7], 3), 0, 100),
+        sbe: Math.floor(rand() * 3), dbe: 0, remap: 0, xid: [], nvlinkErr: 0, nvlinkBw: wl === 'train' || wl === 'finetune' ? Math.round(jitter(610, 30)) : Math.round(jitter(90, 30)),
+        throttle: 'None', status: 'good', issue: null, mig: wl === 'mig' ? ['3g.40gb', '2g.20gb', '1g.10gb', '1g.10gb'] : null
+      };
+      if (wl === 'notebook') { gpu.status = 'idle'; gpu.issue = 'Allocated but idle for 19 h'; }
+      if (wl === 'none') { gpu.status = 'free'; }
+      gpus.push(gpu);
+    }
+  });
+  const byKey = k => gpus.find(x => x.key === k);
+
+  // Scripted incidents
+  const ecc = byKey('gpu-node-02/GPU5');
+  Object.assign(ecc, { status: 'warn', sbe: 1842, remap: 6, issue: 'Corrected ECC errors rising; 6 of 8 spare memory rows used — likely to fail' });
+  const off = byKey('gpu-node-03/GPU2');
+  Object.assign(off, { status: 'crit', util: 0, sm: 0, occ: 0, tensor: 0, mem: 0, power: 0, temp: 0, bw: 0, nvlinkBw: 0,
+    xid: ['XID 79 · GPU has fallen off the bus · 03:42'], issue: 'XID 79: GPU unreachable; fraud-gnn-train stalled' });
+  const hot = byKey('gpu-node-01/GPU7');
+  Object.assign(hot, { status: 'warn', temp: 88, power: 700, util: 97, sm: 69, throttle: 'HW thermal slowdown', issue: 'Thermal throttling at 88 °C; clocks reduced ~18%' });
+  const link = byKey('gpu-node-04/GPU0');
+  Object.assign(link, { status: 'warn', nvlinkErr: 412, issue: 'NVLink CRC errors on link 3 (412 in 24 h)' });
+  const small = byKey('gpu-node-02/GPU1');
+  small.issue = '99% utilisation but only 18% SM activity — mostly idle silicon';
+
+  // 24h series (96 x 15 min)
+  const N = 96;
+  function series(base, amp, noise, trend) {
+    const out = [];
+    for (let i = 0; i < N; i++) {
+      const day = Math.sin((i / N) * Math.PI * 2 - Math.PI / 2) * amp;
+      out.push(base + day + (rand() - 0.5) * 2 * noise + (trend ? trend(i) : 0));
+    }
+    return out;
+  }
+  gpus.forEach(g => {
+    const busy = g.status !== 'free' && g.status !== 'idle';
+    g.s = {
+      util: series(g.util, busy ? 3 : 1, busy ? 2 : 1).map(v => clamp(v, 0, 100)),
+      sm: series(g.sm, busy ? 6 : 0.5, busy ? 4 : 0.5).map(v => clamp(v, 0, 100)),
+      temp: series(g.temp, busy ? 3 : 1, 1.2).map(v => clamp(v, 25, 95)),
+      power: series(g.power, busy ? 30 : 4, busy ? 18 : 3).map(v => clamp(v, 0, 700)),
+      sbe: (function () { let c = 0; return Array.from({ length: N }, () => (c += rand() < 0.03 ? 1 : 0)); })()
+    };
+  });
+  // incident shapes
+  ecc.s.sbe = Array.from({ length: N }, (_, i) => Math.round(900 + Math.pow(i / N, 2.2) * 942));
+  off.s = { util: off.s.util.map((v, i) => i < 15 ? 97 : 0), sm: off.s.sm.map((v, i) => i < 15 ? 83 : 0),
+    temp: off.s.temp.map((v, i) => i < 15 ? 72 : 0), power: off.s.power.map((v, i) => i < 15 ? 650 : 0), sbe: off.s.sbe };
+  hot.s.temp = hot.s.temp.map((v, i) => clamp(76 + i * 0.13 + (rand() - 0.5) * 2, 0, 95));
+  hot.s.power = hot.s.power.map(() => clamp(jitter(690, 10), 0, 700));
+  small.s.util = small.s.util.map(() => clamp(jitter(98, 1.5), 0, 100));
+
+  // ---------- Helpers ----------
+  const colors = { good: 'var(--good)', warn: 'var(--warn)', crit: 'var(--crit)', idle: 'var(--idle)', free: 'var(--free)' };
+  const statusText = { good: 'Healthy', warn: 'Warning', crit: 'Critical', idle: 'Idle', free: 'Unallocated' };
+  const fmt = (v, d = 0) => Number(v).toFixed(d);
+  const el = id => document.getElementById(id);
+  let selected = 'gpu-node-02/GPU5';
+  let filter = 'all';
+
+  // ---------- KPIs ----------
+  function renderKpis() {
+    const active = gpus.filter(g => g.status !== 'free');
+    const busy = gpus.filter(g => ['good', 'warn'].includes(g.status));
+    const avg = (arr, f) => arr.reduce((a, g) => a + g[f], 0) / arr.length;
+    const count = s => gpus.filter(g => g.status === s).length;
+    const idleHours = count('idle') * 19;
+    const k = [
+      ['GPUs', gpus.length, `${active.length} allocated · ${count('free')} free`],
+      ['Healthy', count('good'), 'passing DCGM health checks'],
+      ['Warnings', count('warn'), 'ECC, thermal, NVLink', count('warn') > 0],
+      ['Critical', count('crit'), 'GPU offline (XID 79)', count('crit') > 0],
+      ['Avg GPU utilisation', fmt(avg(busy, 'util')) + '%', 'busy GPUs'],
+      ['Avg SM activity', fmt(avg(busy, 'sm')) + '%', 'real share of chip in use'],
+      ['HBM in use', fmt(gpus.reduce((a, g) => a + g.mem, 0) / 1024, 2) + ' TB', 'of 2.56 TB total'],
+      ['Idle GPU-hours', idleHours, 'allocated but unused, 24 h', true]
+    ];
+    el('kpis').innerHTML = k.map(([l, v, n, a]) =>
+      `<div class="kpi${a ? ' alert' : ''}"><div class="label">${l}</div><div class="value">${v}</div><div class="note">${n}</div></div>`).join('');
+  }
+
+  // ---------- Fleet map ----------
+  function renderFilters() {
+    const opts = [['all', 'All'], ['problem', 'Needs attention'], ['idle', 'Idle'], ...NODES.map(n => [n, n])];
+    el('filters').innerHTML = opts.map(([v, l]) => `<button data-f="${v}" class="${filter === v ? 'on' : ''}">${l}</button>`).join('');
+    el('filters').querySelectorAll('button').forEach(b => b.onclick = () => { filter = b.dataset.f; renderFilters(); renderFleet(); });
+  }
+  function visible(g) {
+    if (filter === 'all') return true;
+    if (filter === 'problem') return ['warn', 'crit'].includes(g.status) || g === small;
+    if (filter === 'idle') return ['idle', 'free'].includes(g.status);
+    return g.node === filter;
+  }
+  function renderFleet() {
+    el('fleet').innerHTML = NODES.map(node => {
+      const list = gpus.filter(g => g.node === node);
+      const shown = list.filter(visible);
+      if (!shown.length) return '';
+      const draw = list.reduce((a, g) => a + g.power, 0);
+      return `<div class="node"><div class="node-head"><span><b>${node}</b> · HGX H100 8-GPU</span><span>${fmt(draw / 1000, 1)} kW GPU power</span></div>
+        <div class="grid">${list.map(g => {
+          const dim = visible(g) ? '' : 'style="opacity:.25"';
+          return `<button class="tile${g.key === selected ? ' sel' : ''}" data-k="${g.key}" ${dim} title="${g.key}">
+            <span class="dot" style="background:${colors[g.status]}"></span>
+            <div class="id">GPU ${g.idx}</div>
+            <div class="bars"><div class="bar"><i style="width:${g.util}%;background:var(--accent)"></i></div>
+            <div class="bar"><i style="width:${g.sm}%;background:var(--accent2)"></i></div></div>
+            <div class="meta">${g.status === 'crit' ? 'offline' : fmt(g.temp) + '°C · ' + fmt(g.mem) + 'G'}</div></button>`;
+        }).join('')}</div></div>`;
+    }).join('');
+    el('fleet').querySelectorAll('.tile').forEach(t => t.onclick = () => select(t.dataset.k));
+  }
+
+  // ---------- Detail ----------
+  function meter(label, value, max, unit, why, color, d = 0) {
+    const pct = clamp(value / (max || 100) * 100, 0, 100);
+    return `<div class="m"><div class="row"><span>${label}</span><b>${fmt(value, d)}${unit}${max && unit !== '%' ? ' / ' + max + unit : ''}</b></div>
+      <div class="track"><i style="width:${pct}%;background:${color}"></i></div><div class="why">${why}</div></div>`;
+  }
+  function renderDetail() {
+    const g = byKey(selected), w = workloads[g.wl];
+    const tempColor = g.temp >= 85 ? 'var(--warn)' : 'var(--good)';
+    const smColor = g.util > 80 && g.sm < 30 ? 'var(--warn)' : 'var(--accent2)';
+    el('detail').innerHTML = `
+      <div class="detail-head"><div><h2>${g.key}</h2><div class="hint" style="margin:0">${g.uuid} · H100 SXM 80GB · driver 550.x · DCGM 3.x</div></div>
+        <span class="badge" style="background:${colors[g.status]}">${statusText[g.status]}</span></div>
+      ${g.issue ? `<p style="margin:10px 0 0;font-size:13px"><b>Finding:</b> ${g.issue}</p>` : ''}
+      <div class="wl"><div><span>Workload</span>${w.job}</div><div><span>Type</span>${w.kind}</div>
+        <div><span>Team</span>${w.team}</div><div><span>Namespace</span>${w.ns}</div></div>
+      ${g.mig ? `<div class="hint" style="margin:0">MIG enabled · 4 slices</div><div class="mig">${g.mig.map(s => `<div style="flex:${parseInt(s)}">${s}</div>`).join('')}</div><br>` : ''}
+      <div class="metrics">
+        ${meter('GPU utilisation', g.util, 0, '%', 'Time any kernel was running', 'var(--accent)')}
+        ${meter('SM activity', g.sm, 0, '%', 'Share of the 132 SMs doing work', smColor)}
+        ${meter('SM occupancy', g.occ, 0, '%', 'Resident warps ÷ 64 per SM', 'var(--accent2)')}
+        ${meter('Tensor Core activity', g.tensor, 0, '%', 'Matrix units actually used', 'var(--accent2)')}
+        ${meter('HBM memory used', g.mem, 80, ' GB', 'Weights + KV cache + activations', 'var(--accent)')}
+        ${meter('Memory bandwidth', g.bw, 0, '%', 'Of 3.35 TB/s peak', 'var(--accent)')}
+        ${meter('Temperature', g.temp, 95, ' °C', 'Throttle risk above ~85 °C', tempColor)}
+        ${meter('Power draw', g.power, 700, ' W', 'TDP limit 700 W', g.power >= 690 ? 'var(--warn)' : 'var(--good)')}
+      </div>
+      <div class="counters">
+        <div class="counter"><div class="v" style="color:${g.sbe > 500 ? 'var(--warn)' : 'inherit'}">${g.sbe}</div><div class="l">Corrected ECC errors (SBE)</div></div>
+        <div class="counter"><div class="v" style="color:${g.dbe ? 'var(--crit)' : 'inherit'}">${g.dbe}</div><div class="l">Uncorrectable ECC (DBE)</div></div>
+        <div class="counter"><div class="v" style="color:${g.remap >= 6 ? 'var(--warn)' : 'inherit'}">${g.remap} / 8</div><div class="l">Remapped memory rows used</div></div>
+        <div class="counter"><div class="v" style="color:${g.nvlinkErr ? 'var(--warn)' : 'inherit'}">${g.nvlinkErr}</div><div class="l">NVLink CRC errors (24 h)</div></div>
+        <div class="counter"><div class="v">${g.nvlinkBw} GB/s</div><div class="l">NVLink throughput</div></div>
+        <div class="counter"><div class="v" style="font-size:13px;padding-top:4px;color:${g.throttle !== 'None' ? 'var(--warn)' : 'inherit'}">${g.throttle}</div><div class="l">Clock throttle reason</div></div>
+      </div>
+      ${g.xid.length ? `<p style="margin:12px 0 0;font-size:12.5px;color:var(--crit)"><b>XID events:</b> ${g.xid.join('; ')}</p>` : ''}`;
+  }
+
+  // ---------- Charts (inline SVG) ----------
+  function lineChart(title, lines, yMax, unit) {
+    const W = 360, H = 150, L = 34, R = 8, T = 8, B = 22;
+    const x = i => L + (i / (N - 1)) * (W - L - R), y = v => T + (1 - v / yMax) * (H - T - B);
+    const ticks = [0, yMax / 2, yMax];
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${title}">`;
+    ticks.forEach(t => { svg += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/>
+      <text x="${L - 5}" y="${y(t) + 3}" text-anchor="end">${fmt(t)}${unit}</text>`; });
+    [['00:00', 0], ['06:00', 24], ['12:00', 48], ['18:00', 72], ['now', 95]].forEach(([l, i]) =>
+      svg += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${l}</text>`);
+    lines.forEach(([data, color, dash]) => {
+      svg += `<polyline fill="none" stroke="${color}" stroke-width="1.8" ${dash ? 'stroke-dasharray="4 3"' : ''}
+        points="${data.map((v, i) => `${x(i).toFixed(1)},${y(clamp(v, 0, yMax)).toFixed(1)}`).join(' ')}"/>`;
+    });
+    svg += '</svg>';
+    return svg;
+  }
+  function renderCharts() {
+    const g = byKey(selected);
+    el('chartsTitle').textContent = 'Last 24 hours · ' + g.key;
+    const sbeMax = Math.max(10, Math.ceil(Math.max(...g.s.sbe) / 500) * 500);
+    el('charts').innerHTML = `
+      <div class="chart"><h3>Utilisation vs SM activity</h3>
+        <div class="key"><i style="background:var(--accent)"></i>GPU utilisation<i style="background:var(--accent2)"></i>SM activity</div>
+        ${lineChart('Utilisation vs SM activity', [[g.s.util, 'var(--accent)'], [g.s.sm, 'var(--accent2)']], 100, '%')}</div>
+      <div class="chart"><h3>Temperature and power</h3>
+        <div class="key"><i style="background:var(--crit)"></i>Temperature (°C)<i style="background:var(--warn)"></i>Power (% of 700 W)</div>
+        ${lineChart('Temperature and power', [[g.s.temp, 'var(--crit)'], [g.s.power.map(p => p / 7), 'var(--warn)', true]], 100, '')}</div>
+      <div class="chart"><h3>Corrected ECC errors (cumulative)</h3>
+        <div class="key"><i style="background:var(--warn)"></i>Single-bit errors, corrected by hardware</div>
+        ${lineChart('Corrected ECC errors', [[g.s.sbe, 'var(--warn)']], sbeMax, '')}</div>`;
+  }
+
+  // ---------- Alerts & recommendations ----------
+  const alerts = [
+    ['crit', 'gpu-node-03/GPU2', 'XID 79: GPU fell off the bus', 'fraud-gnn-train stalled on 8 GPUs', '03:42'],
+    ['warn', 'gpu-node-02/GPU5', 'Corrected ECC errors accelerating', '6 of 8 spare rows used; failure likely within days', '06:10'],
+    ['warn', 'gpu-node-01/GPU7', 'Thermal throttling (88 °C)', 'Fine-tuning step time +18%', '09:25'],
+    ['warn', 'gpu-node-04/GPU0', 'NVLink CRC errors on link 3', '412 errors in 24 h; may slow multi-GPU jobs', '11:02'],
+    ['info', 'gpu-node-02/GPU1', 'Low SM activity at high utilisation', '99% util, 18% SM activity', 'ongoing'],
+    ['info', 'gpu-node-04/GPU3', 'Allocated GPUs idle', 'GPU3–GPU4 idle for 19 h (research)', 'ongoing']
+  ];
+  function renderAlerts() {
+    const c = { crit: 'var(--crit)', warn: 'var(--warn)', info: 'var(--accent)' };
+    el('alerts').innerHTML = '<tr><th>Severity</th><th>GPU</th><th>Alert</th><th>Since</th></tr>' + alerts.map(([s, k, t, d, at]) =>
+      `<tr class="click" data-k="${k}"><td class="sev" style="color:${c[s]}">${s === 'crit' ? 'Critical' : s === 'warn' ? 'Warning' : 'Info'}</td>
+       <td>${k}</td><td><b>${t}</b><br><span style="color:var(--muted)">${d}</span></td><td>${at}</td></tr>`).join('');
+    el('alerts').querySelectorAll('tr.click').forEach(r => r.onclick = () => select(r.dataset.k));
+  }
+  const recs = [
+    ['var(--crit)', 'gpu-node-03/GPU2', 'Cordon node-03, reset or replace GPU2, resume training from last checkpoint',
+      'Restores 8 GPUs to the fraud model; job auto-resumes from checkpoint (lost ~40 min).'],
+    ['var(--warn)', 'gpu-node-02/GPU5', 'Drain GPU5 and schedule replacement in tonight’s maintenance window',
+      'Prevents an uncorrectable-ECC crash of the production assistant. Run DCGM level-3 diagnostic to confirm.'],
+    ['var(--accent)', 'gpu-node-02/GPU1', 'Move doc-classifier to a 1g.10gb MIG slice and enable request batching',
+      'Frees ~6/7 of an H100 for other inference; same latency for the classifier.'],
+    ['var(--accent)', 'gpu-node-04/GPU3', 'Reclaim 2 idle research GPUs or apply an idle-timeout policy',
+      '≈38 GPU-hours/day back to the shared pool; avoids buying capacity for queued jobs.'],
+    ['var(--warn)', 'gpu-node-01/GPU7', 'Check airflow and fan profile on node-01; reseat if temperature stays above 85 °C',
+      'Removes ~18% slowdown on fine-tuning.'],
+    ['var(--warn)', 'gpu-node-04/GPU0', 'Inspect NVLink link 3 on node-04 (run DCGM NVLink test)',
+      'Avoids degraded all-reduce performance for multi-GPU jobs.']
+  ];
+  function renderRecs() {
+    el('recs').innerHTML = recs.map(([c, k, t, i]) => `<div class="rec" style="--c:${c}" data-k="${k}"><b>${t}</b>
+      <span style="color:var(--muted);font-size:12px">${k}</span><div class="impact">${i}</div></div>`).join('');
+    el('recs').querySelectorAll('.rec').forEach(r => r.onclick = () => select(r.dataset.k));
+  }
+
+  function select(k) { selected = k; renderFleet(); renderDetail(); renderCharts(); }
+
+  renderKpis(); renderFilters(); renderFleet(); renderDetail(); renderCharts(); renderAlerts(); renderRecs();
+})();
+</script>
+</body>
+</html>
